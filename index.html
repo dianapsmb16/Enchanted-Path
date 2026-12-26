@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Enchanted Path</title>
+<meta name="claude:search" content="A single-player fantasy board game about a male-to-female magical transformation. Roll a die around a square looping board, gather changes, live through story moments and reach the Moon Mirror to choose an ending.">
+<style>
+:root{--bg:#eeeaf6;--card:#fff;--ink:#261d45;--soft:#655c85;--line:#c9c0e0;--moon:#7047b8;--potion:#b5e3d8;--choice:#f6c3d6;--charm:#f5dfa0;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#171230;--card:#231c44;--ink:#eee9ff;--soft:#b3a9d6;--line:#453a73;--moon:#b394f5;--potion:#24584e;--choice:#6c2f4a;--charm:#665120;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#171230;--card:#231c44;--ink:#eee9ff;--soft:#b3a9d6;--line:#453a73;--moon:#b394f5;--potion:#24584e;--choice:#6c2f4a;--charm:#665120;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Georgia,serif}
+main{max-width:860px;margin:auto;padding:16px;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));align-items:start}
+h1{grid-column:1/-1;margin:0;font-weight:400;font-style:italic;font-size:2.2rem}
+#board{display:grid;grid-template-columns:repeat(8,1fr);gap:3px}
+.t{aspect-ratio:1;border-radius:6px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;font-size:1.3rem}
+.P{background:var(--potion)}.C{background:var(--choice)}.H{background:var(--charm)}.W{background:color-mix(in srgb,var(--moon) 30%,var(--card))}
+.here{outline:4px solid var(--moon);outline-offset:1px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+button{font:inherit;background:var(--moon);color:var(--bg);border:0;border-radius:99px;padding:10px 18px;margin:4px 6px 0 0;cursor:pointer}
+dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:8px 0 0}dt{color:var(--soft)}dd{margin:0}
+.bar{height:18px;border-radius:9px;position:relative;background:linear-gradient(90deg,var(--line) 38%,var(--potion) 38% 62%,var(--line) 62%)}.bar i{position:absolute;top:-4px;width:4px;height:26px;margin-left:-2px;background:var(--ink)}
+dialog{max-width:min(520px,88vw);background:var(--card);color:var(--ink);border:2px solid var(--moon);border-radius:18px;padding:24px;text-align:center}dialog::backdrop{background:rgba(20,12,40,.75)}
+input,select{font:inherit;padding:4px 8px}
+.story{border-top:1px solid var(--line);margin-top:12px;padding-top:8px;font-style:italic}
+</style></head><body>
+<main>
+<h1>The Enchanted Path</h1>
+<div><div id="board"></div>
+<p>🧪 potion, 👗 wardrobe, 💗 choice, ✨ charm, 🌙 Moon Mirror</p></div>
+<div style="display:grid;gap:16px">
+<section aria-live="polite"><div id="event"></div><div id="buttons"></div></section>
+<section><p id="who" style="margin-top:0"></p><b>Your stats</b><p id="stats" style="display:flex;gap:20px;margin:6px 0 14px"></p><b>Your traits</b><dl id="traits"></dl><p id="meter"></p></section>
+</div>
+</main>
+<script>
+const traits={Voice:["Deep","Softening","Light and melodic"],Hair:["Short and rough","Past your ears","Long, silky waves"],Face:["Square and stubbled","Smooth","Delicately featured"],Figure:["Broad and angular","Gently shifting","Curved and graceful"],Outfit:["Rough tunic and breeches","Embroidered blouse","Flowing dress and cloak"],Shoes:["Heavy boots","Soft ankle boots","Ribboned slippers"],Accessories:["Leather belt","Silver hair clip","Moonstone necklace and earrings"]};
+const clothes=["Outfit","Shoes","Accessories"];
+// Story moments unlock by number of changes, never by tile
+const stories=[[1,"Something is different. You catch yourself humming, a note higher than before. Somewhere, the enchantress giggles."],[3,"A merchant calls you “miss,” then hurries on. You stand there, turning the word over."],[5,"Halfway. In a still pond you see someone who could be your sister. She looks as surprised as you do."],[7,"Your old name feels like a coat that no longer fits. A new one comes to mind: Selene. It settles onto your character sheet in silver ink."],[9,"The enchantress appears beside you. “Almost finished,” she says. “Who do you hope to see in the mirror?”"]];
+const layout="MPWCPHWCPWHPCWPHWCPWCPHWCPHWPC",icon={P:"🧪",C:"💗",H:"✨",W:"👗",M:"🌙"},last=layout.length-1;
+let pos,lv,heart,shield,seen;
+const $=id=>document.getElementById(id),pick=a=>a[Math.random()*a.length|0];
+const total=()=>Object.values(lv).reduce((a,b)=>a+b,0);
+const threats={Voice:["CHA","Out-talk it","A singing bubble drifts up and challenges you to a battle of words."],Hair:["STR","Wrestle it off","An enchanted comb digs in and starts to tug. Overpower it!"],Face:["CHA","Charm it away","A shy cloud of rosy powder hovers close. Sweet-talk it into leaving."],Figure:["DEX","Dodge","An enchanted dart whizzes your way."],Outfit:["STR","Hold it back","A floating garment grabs you, sleeves first. Push it away!"],Shoes:["DEX","Leap clear","A pair of hopping shoes charges your feet."],Accessories:["STR","Pry it off","A flying necklace catches your collar and tries to fasten itself."]};
+const stat=s=>Object.keys(lv).reduce((a,k)=>a+(effects[k][s]||0)*lv[k],base[s]);
+function attempt(t,wear=false){const open=Object.keys(traits).filter(k=>lv[k]<2&&clothes.includes(k)==wear);
+if(!open.length)return next(t+"The magic finds nothing left to change there.");
+if(shield){shield=false;return next(t+"Your charm glows and blocks the magic.")}
+const k=pick(open),began=performance.now(),[s,verb,text]=threats[k],half=3+stat(s);let x=0,run=true;
+show(t+text+` <b>${s} check (${stat(s)}).</b> Stop the marker in the shaded zone.</p><div class="bar" style="background:linear-gradient(90deg,var(--line) ${50-half}%,var(--potion) ${50-half}% ${50+half}%,var(--line) ${50+half}%)"><i id="mark"></i></div><p>`,[[verb+"!",()=>{run=false;
+if(x>=50-half&&x<=50+half)next("Success! You fend off the magic.");else{lv[k]++;next(`Too ${x<50?"early":"late"}! ${k}: now ${traits[k][lv[k]].toLowerCase()}.`)}}]]);
+const mark=$("mark"),tick=now=>{if(!run||!mark.isConnected)return;const p=(Math.max(0,now-began)/9)%200;x=p>100?200-p:p;mark.style.left=x+"%";requestAnimationFrame(tick)};requestAnimationFrame(tick)}
+function change(wear=false){const open=Object.keys(traits).filter(k=>lv[k]<2&&clothes.includes(k)==wear);
+if(!open.length)return wear?"Your wardrobe is already fully transformed.":"The magic shimmers, but your body has nothing left to change.";
+if(shield){shield=false;return"Your charm glows and blocks the change."}
+const k=pick(open);lv[k]++;return`${k}: now ${traits[k][lv[k]].toLowerCase()}.`}
+// Stat effects per stage of each trait
+const base={STR:14,DEX:10,CHA:8},effects={Voice:{CHA:1},Hair:{CHA:1},Face:{CHA:1},Figure:{STR:-2,DEX:1},Outfit:{DEX:1},Shoes:{DEX:1},Accessories:{CHA:1}};
+const hairMap={brown:"honey chestnut",black:"glossy raven-violet",blonde:"rose gold",red:"strawberry gold",silver:"pearly lilac"},eyeMap={brown:"warm amber",blue:"sparkling sapphire",green:"bright emerald",hazel:"golden honey",violet:"luminous lilac"};
+const look=()=>({name:total()>=7?"Selene":hero.name,hair:lv.Hair?hairMap[hero.hair]:hero.hair,eyes:lv.Face?eyeMap[hero.eyes]:hero.eyes});
+function draw(){const me=look();$("who").textContent=`${me.name}${total()>=7?` (once ${hero.name})`:""}: ${me.hair} hair, ${me.eyes} eyes`;$("stats").innerHTML=Object.keys(base).map(s=>{const d=Object.keys(lv).reduce((a,k)=>a+(effects[k][s]||0)*lv[k],0);return`<span><b>${s}</b> ${base[s]+d}${d?` <small>(${d>0?"+":""}${d})</small>`:""}</span>`}).join("");[...$("board").children].forEach(e=>e.classList.toggle("here",+e.dataset.i===pos));
+$("traits").innerHTML=Object.keys(traits).map(k=>`<dt>${k}</dt><dd>${traits[k][lv[k]]}</dd>`).join("");
+$("meter").textContent=`Heart: ${heart>0?"💗".repeat(heart)+" embracing":heart<0?"🛡️".repeat(-heart)+" resisting":"undecided"}${shield?" (charm ready)":""}`}
+function show(text,opts){const s=stories.filter(x=>total()>=x[0]&&!seen.has(x[0]));
+s.forEach(x=>seen.add(x[0]));
+$("event").innerHTML=`<p>${text}</p>`+s.map(x=>`<p class="story">${x[1]}</p>`).join("");
+$("buttons").innerHTML="";
+opts.forEach(([label,fn])=>{const b=document.createElement("button");b.textContent=label;b.onclick=fn;$("buttons").append(b)});draw()}
+let passed;
+const next=text=>show(text,total()==14?[["Something is happening...",finale]]:pos==0&&passed?[["Look into the mirror",mirror],["Keep circling",roll]]:[["Roll the die",roll]]);
+function roll(){const n=1+Math.random()*6|0;passed=true;pos=(pos+n)%layout.length;land(`You rolled ${n}. `)}
+function land(t){const k=layout[pos];
+if(k=="P")attempt(t);
+else if(k=="W")attempt(t+"An enchanted wardrobe creaks open. ",true);
+else if(k=="C")show(t+"The enchantress offers a rose-colored light. Do you welcome its magic?",[["Embrace it",()=>{heart++;next("You welcome the warmth. "+change())}],["Resist it",()=>{heart--;attempt("You turn away, but the light gives chase. ")}]]);
+else if(k=="H"){if(Math.random()<.5){shield=true;next(t+"You find a silver charm. It will block your next change.")}else{const m=Math.random()<.5?2:-2;pos=(pos+m+layout.length)%layout.length;next(t+`A mischievous breeze carries you ${m>0?"forward":"back"} two spaces.`)}}
+else{passed=true;next(t+"You have reached the Moon Mirror.")}}
+const finale=()=>end("Complete! As the last change settles, the Moon Mirror rises from the path wherever you stand. Lanterns bloom, the enchantress applauds, and your reflection steps forward to take your hand. The two of you become one.");
+const epilogues={"Complete":["Moonlit transformation","The enchantress throws a feast in your honor and announces Selene to the whole court. You dance until dawn in your moonstone necklace, and the path behind you turns to silver flowers."],"The spel":["A new dawn","Spring finds Selene running a small shop by the square. Friends know her laugh from across the market. Now and then a rose-colored light flickers in the window, and she waves."],"You keep":["Your own shape","You settle into a life that borrows from both sides of the mirror. When people ask which you were meant to be, you smile and say this one. The enchantress visits for tea."],"The mirr":["Home again","Your old boots still fit and the tavern still knows your order. You tell the tale often, and nobody believes it. Some nights you hum a high, sweet note and wonder."],"You reac":["The spell holds","The first weeks are strange, and you search old books for another way. Somewhere along the search, the name Selene starts to sound like yours. The books gather dust."]};
+function end(t){const [title,after]=epilogues[t.slice(0,8)],d=document.createElement("dialog");
+show(t,[]);d.innerHTML=`<h2>${title}</h2><p>${t}</p><p><i>${after}</i></p><p>Final stats for ${look().name}, with ${look().hair} hair and ${look().eyes} eyes: ${Object.keys(base).map(s=>s+" "+stat(s)).join(", ")}</p><button>Play again</button>`;
+d.querySelector("button").onclick=()=>{d.remove();start();create()};d.oncancel=e=>e.preventDefault();document.body.append(d);d.showModal()}
+function mirror(){const mood=heart>0?"Your heart leaps at your reflection.":heart<0?"You fought the magic, but the mirror asks you to be sure.":"Your reflection waits patiently.";
+show(mood+` You have ${total()} of 14 changes; with 8 or more, the spell is too strong to break. What do you choose?`,[["Claim the new you",()=>end("The spell settles like moonlight. You walk home as Selene, smiling.")],["Stay in between",()=>end("You keep what you like and need no other name for it. The enchantress bows.")],["Break the spell",()=>{if(total()>=8)return end(`You reach for your old self, but the mirror stays solid. With ${total()} of 14 changes, the spell has set too deeply. The quest to break it has failed, and Selene walks home.`);
+Object.keys(lv).forEach(k=>lv[k]=0);shield=false;end("The mirror ripples and your old self returns, stats and all, with quite a story to tell.")}]])}
+function start(){passed=false;pos=0;heart=0;shield=false;seen=new Set;lv=Object.fromEntries(Object.keys(traits).map(k=>[k,0]));
+next("You woke a mischievous enchantress, and her path is the only way home. Roll to begin.");draw()}
+// Square loop around the edge, starting bottom right
+[...layout].forEach((k,i)=>{const e=document.createElement("div"),[r,c]=i<8?[9,8-i]:i<16?[16-i,1]:i<23?[1,i-14]:[i-21,8];e.className="t "+k;e.dataset.i=i;e.textContent=icon[k];e.style.gridArea=`${r}/${c}`;$("board").append(e)});
+let hero={name:"Adventurer",hair:"brown",eyes:"brown"};
+function create(){const d=document.createElement("dialog"),menu=(id,label,list)=>`<p><label>${label} <select id="${id}">${list.map(v=>`<option>${v}</option>`).join("")}</select></label></p>`;
+d.innerHTML=`<h2>Create your adventurer</h2><p><label>Name <input id="nm" maxlength="20" placeholder="Adventurer"></label></p>`+menu("hc","Hair color",["brown","black","blonde","red","silver"])+menu("ec","Eye color",["brown","blue","green","hazel","violet"])+"<button>Begin the path</button>";
+d.querySelector("button").onclick=()=>{hero={name:$("nm").value.replace(/[<>&]/g,"").trim()||"Adventurer",hair:$("hc").value,eyes:$("ec").value};draw();d.remove()};
+d.oncancel=e=>e.preventDefault();document.body.append(d);d.showModal()}
+start();create();
+</script></body></html>
